@@ -1,0 +1,35 @@
+name: Compilar Instalador Windows (.exe) - NOTAH CINE TV
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependências e gerar instalador (.exe)
+        shell: bash
+        run: |
+          if [ -f "NotahCinePC/package.json" ]; then
+            cd NotahCinePC
+          fi
+          npm install
+          npm run dist
+
+      - name: Publicar instalador Windows para download
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOTAH-CINE-TV-Windows-Instalador
+          path: "**/dist/*.exe"
+          retention-days: 30
