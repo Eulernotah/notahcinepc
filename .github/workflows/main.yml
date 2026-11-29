@@ -31,7 +31,7 @@ jobs:
           [ -f "styles.css" ] && mv styles.css renderer/
           [ -f "app.js" ] && mv app.js renderer/
           npm install
-          npm run dist
+          npm run dist -- --publish never
 
       - name: Publicar instalador Windows para download
         uses: actions/upload-artifact@v4
