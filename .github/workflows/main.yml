@@ -1,4 +1,3 @@
-
 name: Compilar Instalador Windows (.exe) - NOTAH CINE TV
 
 on:
@@ -19,12 +18,18 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Instalar dependências e gerar instalador (.exe)
+      - name: Organizar pastas e gerar instalador (.exe)
         shell: bash
         run: |
           if [ -f "NotahCinePC/package.json" ]; then
             cd NotahCinePC
           fi
+          mkdir -p assets renderer
+          [ -f "icon.ico" ] && mv icon.ico assets/
+          [ -f "logo_notah.png" ] && mv logo_notah.png assets/
+          [ -f "index.html" ] && mv index.html renderer/
+          [ -f "styles.css" ] && mv styles.css renderer/
+          [ -f "app.js" ] && mv app.js renderer/
           npm install
           npm run dist
 
