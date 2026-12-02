@@ -9,7 +9,7 @@
   <script src="../node_modules/mpegts.js/dist/mpegts.js"></script>
 </head>
 <body>
-  <!-- TELA DE LOGIN -->
+  <!-- TELA DE LOGIN (DNS LIVRE) -->
   <section id="loginScreen" class="login-screen">
     <div class="login-backdrop"></div>
     <div class="login-card">
@@ -20,15 +20,11 @@
       </div>
 
       <div class="form-group">
-        <div class="label-row">
-          <label for="dnsSelect">Servidor / DNS</label>
-          <button type="button" id="btnOpenDnsManager" class="btn-link">+ Adicionar / Gerenciar DNS</button>
-        </div>
-        <select id="dnsSelect" class="input-field"></select>
+        <label for="dnsInput">Servidor / DNS</label>
         <input
           type="text"
           id="dnsInput"
-          class="input-field mt-8"
+          class="input-field"
           placeholder="http://servidor.com:80"
           autocomplete="off"
         />
@@ -61,17 +57,19 @@
       <div class="topbar-left">
         <img src="../assets/logo_notah.png" alt="NOTAH CINE TV" class="topbar-logo" />
         <nav class="nav-tabs" id="mainNav">
-          <button class="nav-tab active" data-tab="home">Início</button>
-          <button class="nav-tab" data-tab="live">TV ao Vivo</button>
-          <button class="nav-tab" data-tab="movies">Filmes</button>
-          <button class="nav-tab" data-tab="series">Séries</button>
-          <button class="nav-tab" data-tab="kids">Área Kids</button>
-          <button class="nav-tab" data-tab="anime">Animes</button>
-          <button class="nav-tab" data-tab="sports">Jogos de Hoje</button>
-          <button class="nav-tab" data-tab="continue">Continuar</button>
+          <button class="nav-tab active" data-tab="home">INÍCIO</button>
+          <button class="nav-tab" data-tab="live">TV AO VIVO</button>
+          <button class="nav-tab" data-tab="movies">FILMES</button>
+          <button class="nav-tab" data-tab="series">SÉRIES</button>
+          <button class="nav-tab nav-tab-gold" data-tab="kids">KIDS</button>
+          <button class="nav-tab" data-tab="anime">ANIME</button>
+          <button class="nav-tab nav-tab-green" data-tab="sports">ESPORTES</button>
+          <button class="nav-tab nav-tab-orange" data-tab="continue">CONTINUAR</button>
         </nav>
       </div>
       <div class="topbar-right">
+        <button id="btnOpenSearch" class="btn-header-search" title="Busca Global (Ctrl+K)">🔍 Buscar</button>
+        <button id="btnOpenSettings" class="btn-header-config" title="Configurações">⚙ Config</button>
         <span id="accountBadge" class="account-badge"></span>
         <span id="clockDisplay" class="clock-display">00:00</span>
         <button id="btnLogout" class="btn-ghost btn-sm" title="Trocar conta ou servidor">Sair</button>
@@ -82,7 +80,7 @@
       <!-- ABA INÍCIO -->
       <section id="view-home" class="view active">
         <div class="hero-grid">
-          <div class="hero-card" id="heroLeft">
+          <div class="hero-card" id="heroLeft" tabindex="0">
             <img id="heroLeftImg" class="hero-img" alt="" />
             <div class="hero-gradient"></div>
             <div class="hero-info">
@@ -90,48 +88,52 @@
               <h2 id="heroLeftTitle">Carregando catálogo...</h2>
             </div>
           </div>
-          <div class="hero-card" id="heroRight">
+          <div class="hero-card" id="heroRight" tabindex="0">
             <img id="heroRightImg" class="hero-img" alt="" />
             <div class="hero-gradient"></div>
             <div class="hero-info">
-              <span id="heroRightBadge" class="hero-badge">SÉRIE EM DESTAQUE</span>
+              <span id="heroRightBadge" class="hero-badge">SÉRIE RECENTE</span>
               <h2 id="heroRightTitle">Carregando catálogo...</h2>
             </div>
           </div>
         </div>
 
         <div class="streaming-bar">
-          <button class="stream-pill" data-platform="NETFLIX" data-color="#E50914" data-kw="netflix">NETFLIX</button>
-          <button class="stream-pill" data-platform="PRIME VIDEO" data-color="#00A8E1" data-kw="prime,amazon">PRIME VIDEO</button>
-          <button class="stream-pill" data-platform="DISNEY+" data-color="#3B82F6" data-kw="disney,star+,star plus">DISNEY+</button>
-          <button class="stream-pill" data-platform="MAX / HBO" data-color="#9B6DFF" data-kw="max,hbo">MAX / HBO</button>
-          <button class="stream-pill" data-platform="GLOBOPLAY" data-color="#FF5722" data-kw="globoplay,globo">GLOBOPLAY</button>
-          <button class="stream-pill" data-platform="APPLE TV+" data-color="#E5E7EB" data-kw="apple,paramount">APPLE TV+</button>
-          <button class="stream-pill stream-pill-accent" id="btnQuickSports">⚽ JOGOS DE HOJE</button>
+          <button class="stream-pill stream-netflix" data-platform="NETFLIX" data-color="#E50914" data-kw="netflix">NETFLIX</button>
+          <button class="stream-pill stream-prime" data-platform="PRIME VIDEO" data-color="#00A8E1" data-kw="prime,amazon">PRIME VIDEO</button>
+          <button class="stream-pill stream-disney" data-platform="DISNEY+" data-color="#3B82F6" data-kw="disney,star+,star plus">DISNEY+</button>
+          <button class="stream-pill stream-max" data-platform="MAX / HBO" data-color="#9B6DFF" data-kw="max,hbo">MAX / HBO</button>
+          <button class="stream-pill stream-globo" data-platform="GLOBOPLAY" data-color="#FF5722" data-kw="globoplay,globo">GLOBOPLAY</button>
+          <button class="stream-pill stream-apple" data-platform="APPLE TV+" data-color="#E5E7EB" data-kw="apple,paramount">APPLE TV+</button>
+          <button class="stream-pill stream-pill-accent" id="btnQuickSports">⚽ JOGOS HOJE</button>
         </div>
 
         <div id="homeContinueSection" class="row-section hidden">
-          <h3 class="row-title">Continuar Assistindo</h3>
+          <h3 class="row-title row-title-gold">Continuar Assistindo</h3>
+          <div id="homeContinueFilters" class="continue-filters"></div>
           <div id="homeContinueRow" class="horizontal-row"></div>
         </div>
 
         <div class="row-section">
-          <h3 class="row-title">Filmes em Alta</h3>
+          <h3 class="row-title">Top 10: Filmes &amp; Lançamentos</h3>
           <div id="homeMoviesRow" class="horizontal-row"></div>
         </div>
 
         <div class="row-section">
-          <h3 class="row-title">Séries em Alta</h3>
+          <h3 class="row-title">Top 10: Séries</h3>
           <div id="homeSeriesRow" class="horizontal-row"></div>
         </div>
 
         <div id="homeAnimeSection" class="row-section hidden">
-          <h3 class="row-title">Animes &amp; Tokusatsus</h3>
+          <h3 class="row-title">Animes Populares</h3>
           <div id="homeAnimeRow" class="horizontal-row"></div>
         </div>
 
-        <div class="row-section">
-          <h3 class="row-title">Canais ao Vivo em Destaque</h3>
+        <!-- Fileiras dinâmicas do config.json -->
+        <div id="homeDynamicSections"></div>
+
+        <div id="homeLiveSection" class="row-section hidden">
+          <h3 class="row-title">TV ao Vivo em Destaque</h3>
           <div id="homeLiveRow" class="horizontal-row"></div>
         </div>
       </section>
@@ -167,6 +169,7 @@
                 <span id="previewChannelStatus" class="status-sub">Clique em um canal para reproduzir</span>
               </div>
               <div class="preview-btns">
+                <button id="btnLiveFav" class="btn-fav btn-sm" disabled>⭐ Favoritar</button>
                 <button id="btnLiveFullscreen" class="btn-primary btn-sm" disabled>Tela Cheia</button>
                 <button id="btnLiveVlc" class="btn-ghost btn-sm" disabled>Abrir no VLC</button>
               </div>
@@ -222,7 +225,7 @@
         <div class="hub-header">
           <div>
             <h2 class="hub-title kids-accent">ÁREA KIDS</h2>
-            <p class="hub-sub">Apenas canais, desenhos, filmes e séries infantis (sem esportes, PPV ou animes)</p>
+            <p class="hub-sub">Canais, desenhos, filmes e séries infantis (sem Disney+ PPV, esportes ou conteúdo adulto)</p>
           </div>
           <div class="hub-controls">
             <div class="subtabs" id="kidsSubtabs">
@@ -261,7 +264,7 @@
         <div class="hub-header">
           <div>
             <h2 class="hub-title">JOGOS DE HOJE</h2>
-            <p class="hub-sub">Placar ao vivo, canais de transmissão e resultados dos jogos encerrados</p>
+            <p class="hub-sub">Placar ao vivo, busca automática de canais transmitindo o jogo e resultados</p>
           </div>
           <div class="hub-controls">
             <button id="btnRefreshSports" class="btn-primary btn-sm">Atualizar Jogos</button>
@@ -286,24 +289,23 @@
     </main>
   </div>
 
-  <!-- MODAL GERENCIADOR DE DNS -->
-  <div id="dnsModal" class="modal-overlay hidden">
-    <div class="modal-box">
+  <!-- MODAL DETALHES DO FILME (IMDb + SINOPSE + FAVORITAR) -->
+  <div id="movieModal" class="modal-overlay hidden">
+    <div class="modal-box modal-medium">
       <div class="modal-header">
-        <h3>Gerenciar Servidores DNS</h3>
-        <button id="btnCloseDnsModal" class="btn-close">&times;</button>
+        <h3 id="movieModalTitle">Filme</h3>
+        <button id="btnCloseMovieModal" class="btn-close">&times;</button>
       </div>
-      <div class="modal-body">
-        <div class="dns-add-form">
-          <input type="text" id="newDnsName" class="input-field" placeholder="Nome (ex: Servidor Novo)" />
-          <input type="text" id="newDnsUrl" class="input-field" placeholder="URL (ex: http://meudns.com)" />
-          <button id="btnAddDns" class="btn-primary">Adicionar</button>
+      <div class="movie-detail-body">
+        <img id="movieModalPoster" class="movie-poster-lg" alt="" />
+        <div class="movie-detail-info">
+          <div id="movieModalMeta" class="movie-meta-gold">Carregando nota IMDb e detalhes...</div>
+          <p id="movieModalPlot" class="movie-plot">Buscando sinopse...</p>
+          <div class="movie-detail-actions">
+            <button id="btnMoviePlay" class="btn-play-red">▶ Assistir Agora</button>
+            <button id="btnMovieFav" class="btn-fav">⭐ Favoritar</button>
+          </div>
         </div>
-        <div id="dnsManagerList" class="dns-manager-list"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="btnResetDns" class="btn-ghost btn-sm">Restaurar DNS padrão</button>
-        <button id="btnDoneDns" class="btn-primary btn-sm">Concluir</button>
       </div>
     </div>
   </div>
@@ -312,18 +314,108 @@
   <div id="seriesModal" class="modal-overlay hidden">
     <div class="modal-box modal-large">
       <div class="modal-header">
-        <h3 id="seriesModalTitle">Série</h3>
+        <div class="series-header-left">
+          <h3 id="seriesModalTitle">Série</h3>
+          <button id="btnSeriesFav" class="btn-fav btn-sm">⭐ Favoritar</button>
+        </div>
         <button id="btnCloseSeriesModal" class="btn-close">&times;</button>
       </div>
       <div class="series-detail-body">
         <div class="series-meta">
           <img id="seriesModalCover" class="series-cover" alt="" />
           <div class="series-info">
+            <div id="seriesModalMeta" class="movie-meta-gold"></div>
             <p id="seriesModalPlot" class="series-plot"></p>
             <div id="seasonTabs" class="season-tabs"></div>
           </div>
         </div>
         <div id="episodesList" class="episodes-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL BUSCA GLOBAL -->
+  <div id="searchModal" class="modal-overlay hidden">
+    <div class="modal-box modal-large">
+      <div class="modal-header">
+        <h3>🔍 Busca Global (Filmes, Séries e Canais)</h3>
+        <button id="btnCloseSearchModal" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="global-search-bar">
+          <input type="text" id="globalSearchInput" class="input-field" placeholder="Digite o nome do filme, série ou canal..." />
+          <button id="btnRunGlobalSearch" class="btn-primary">Pesquisar</button>
+        </div>
+        <div id="globalSearchStatus" class="muted-text mt-8">Digite pelo menos 2 letras e clique em Pesquisar.</div>
+        <div id="globalSearchResults" class="search-results-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIGURAÇÕES -->
+  <div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-box modal-medium">
+      <div class="modal-header">
+        <h3>⚙ Configurações</h3>
+        <button id="btnCloseSettingsModal" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-grid">
+          <button class="settings-tile" id="tileParental">
+            <span class="settings-tile-title">🔒 Controle Parental (+18)</span>
+            <span class="settings-tile-sub" id="subParental">Bloqueado • PIN ativo</span>
+          </button>
+          <button class="settings-tile" id="tileStreamFormat">
+            <span class="settings-tile-title">📡 Formato de Stream</span>
+            <span class="settings-tile-sub" id="subStreamFormat">HLS (.m3u8)</span>
+          </button>
+          <button class="settings-tile" id="tilePlayerMode">
+            <span class="settings-tile-title">🎬 Player de Vídeo</span>
+            <span class="settings-tile-sub" id="subPlayerMode">Player Interno</span>
+          </button>
+          <button class="settings-tile" id="tileClearHistory">
+            <span class="settings-tile-title">🗑️ Limpar Histórico</span>
+            <span class="settings-tile-sub">Apagar Continuar Assistindo e Recentes</span>
+          </button>
+        </div>
+        <div class="settings-footer-info" id="settingsAccountFooter"></div>
+      </div>
+      <div class="modal-footer modal-footer-end">
+        <button id="btnDoneSettings" class="btn-danger-solid">✕ Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL SUBMENU GENÉRICO / PIN / ONDE ASSISTIR JOGO -->
+  <div id="choiceModal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="choiceModalTitle">Opções</h3>
+        <button id="btnCloseChoiceModal" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="choiceModalDesc" class="muted-text hidden" style="margin-bottom:12px;"></p>
+        <div id="choiceModalBody" class="choice-list"></div>
+      </div>
+      <div class="modal-footer modal-footer-end">
+        <button id="btnCancelChoiceModal" class="btn-ghost btn-sm">← Voltar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL POP-UP REMOTO (config.json) -->
+  <div id="remotePopupModal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="remotePopupTitle">Aviso NOTAH CINE TV</h3>
+        <button id="btnCloseRemotePopup" class="btn-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <img id="remotePopupImg" class="remote-popup-img hidden" alt="" />
+        <p id="remotePopupMsg" class="movie-plot"></p>
+      </div>
+      <div class="modal-footer modal-footer-end">
+        <button id="btnAckRemotePopup" class="btn-primary btn-sm">Entendi</button>
       </div>
     </div>
   </div>
