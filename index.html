@@ -58,6 +58,7 @@
         <img src="../assets/logo_notah.png" alt="NOTAH CINE TV" class="topbar-logo" />
         <nav class="nav-tabs" id="mainNav">
           <button class="nav-tab active" data-tab="home">INÍCIO</button>
+          <button class="nav-tab nav-tab-lime" data-tab="latest">ÚLTIMOS ADICIONADOS</button>
           <button class="nav-tab" data-tab="live">TV AO VIVO</button>
           <button class="nav-tab" data-tab="movies">FILMES</button>
           <button class="nav-tab" data-tab="series">SÉRIES</button>
@@ -136,6 +137,27 @@
           <h3 class="row-title">TV ao Vivo em Destaque</h3>
           <div id="homeLiveRow" class="horizontal-row"></div>
         </div>
+      </section>
+
+      <!-- ABA ÚLTIMOS ADICIONADOS -->
+      <section id="view-latest" class="view">
+        <div class="hub-header">
+          <div>
+            <h2 class="hub-title latest-accent">ÚLTIMOS ADICIONADOS</h2>
+            <p id="latestSub" class="hub-sub">Carregando novidades do servidor...</p>
+          </div>
+          <div class="hub-controls">
+            <div class="subtabs" id="latestSubtabs">
+              <button class="subtab active" data-latesttab="ALL">Tudo</button>
+              <button class="subtab" data-latesttab="MOVIES">Filmes</button>
+              <button class="subtab" data-latesttab="SERIES">Séries</button>
+              <button class="subtab" data-latesttab="LIVE">Canais</button>
+            </div>
+            <button id="btnRefreshLatest" class="btn-ghost btn-sm" title="Atualizar lista do servidor">↻ Atualizar</button>
+            <input type="text" id="latestSearch" class="search-input" placeholder="Buscar nos adicionados..." />
+          </div>
+        </div>
+        <div id="latestGrid" class="poster-grid"></div>
       </section>
 
       <!-- ABA TV AO VIVO -->

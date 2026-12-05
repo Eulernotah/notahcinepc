@@ -1220,3 +1220,30 @@ button:focus-visible,
   border-radius: 10px;
   margin-bottom: 12px;
 }
+
+/* ================= ÚLTIMOS ADICIONADOS ================= */
+.nav-tab-lime { color: #d4f06a; }
+.nav-tab-lime.active { color: #ffffff; }
+.latest-accent { color: #ffb800; }
+
+.poster-badge {
+  position: absolute;
+  top: 7px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  pointer-events: none;
+  z-index: 2;
+}
+.poster-badge-type { left: 7px; color: #ffffff; }
+.poster-badge-movie { background: rgba(255, 107, 26, 0.9); }
+.poster-badge-series { background: rgba(59, 130, 246, 0.9); }
+.poster-badge-live { background: rgba(16, 185, 129, 0.9); }
+.poster-badge-date {
+  right: 7px;
+  background: rgba(11, 15, 26, 0.86);
+  color: #ffb800;
+  border: 1px solid rgba(255, 184, 0, 0.35);
+}

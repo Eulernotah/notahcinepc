@@ -67,6 +67,8 @@ const state = {
   currentMoviesCatId: null,
   seriesList: [],
   currentSeriesCatId: null,
+  latestData: { loaded: false, loading: false, movies: [], series: [], live: [], all: [], hasTimestamps: false },
+  latestTab: 'ALL',
   kidsData: { loaded: false, channels: [], cartoons24h: [], movies: [], series: [] },
   kidsTab: 'channels',
   hubConfig: { title: 'ANIMES & TOKUSATSU', color: '#FF6B1A', keywords: ANIME_KEYWORDS, strictOnly: true },
@@ -403,6 +405,8 @@ function logout() {
   state.selectedLiveChannel = null;
   state.moviesList = [];
   state.seriesList = [];
+  state.latestData = { loaded: false, loading: false, movies: [], series: [], live: [], all: [], hasTimestamps: false };
+  state.latestTab = 'ALL';
   state.kidsData = { loaded: false, channels: [], cartoons24h: [], movies: [], series: [] };
   $('appShell').classList.add('hidden');
   $('loginScreen').classList.remove('hidden');
@@ -431,6 +435,7 @@ function switchTab(tab) {
     const firstSafe = state.seriesCats.find((c) => !getSettings().parentalEnabled || !isAdultText(c.category_name)) || state.seriesCats[0];
     selectSeriesCategory(firstSafe);
   }
+  if (tab === 'latest') loadLatestAdded(false);
   if (tab === 'kids') loadKidsHub();
   if (tab === 'anime') openStreamingHub('ANIMES & TOKUSATSU', '#FF6B1A', ANIME_KEYWORDS, true);
   if (tab === 'sports') loadSportsToday();
@@ -660,7 +665,7 @@ function renderHorizontalPosters(containerId, items) {
   });
 }
 
-function createPosterCard({ title, image, isLiveCard = false, progressPct = 0, onClick }) {
+function createPosterCard({ title, image, isLiveCard = false, progressPct = 0, typeBadge = '', typeBadgeClass = '', dateBadge = '', onClick }) {
   const card = document.createElement('div');
   card.className = 'poster-card';
   card.tabIndex = 0;
@@ -668,6 +673,8 @@ function createPosterCard({ title, image, isLiveCard = false, progressPct = 0, o
   const wrapClass = isLiveCard ? 'poster-img-wrap live-aspect' : 'poster-img-wrap';
   card.innerHTML = `
     <div class="${wrapClass}">
+      ${typeBadge ? `<span class="poster-badge poster-badge-type ${typeBadgeClass}">${escapeHtml(typeBadge)}</span>` : ''}
+      ${dateBadge ? `<span class="poster-badge poster-badge-date">${escapeHtml(dateBadge)}</span>` : ''}
       <img class="${imgClass}" src="${escapeHtml(image || '../assets/logo_notah.png')}" onerror="this.src='../assets/logo_notah.png'" loading="lazy" alt="" />
     </div>
     ${progressPct > 0 ? `<div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${Math.min(100, progressPct)}%"></div></div>` : ''}
@@ -735,9 +742,231 @@ async function openMovieDetailModal(item) {
   if (rel) parts.push(rel.slice(0, 4));
   if (info.duration) parts.push(String(info.duration).trim());
   if (info.genre) parts.push(String(info.genre).trim());
+  if (item.addedEpochSec > 0) {
+    const dt = new Date(item.addedEpochSec * 1000);
+    const dd = String(dt.getDate()).padStart(2, '0');
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const yyyy = dt.getFullYear();
+    parts.push(`Adicionado em ${dd}/${mm}/${yyyy}`);
+  }
 
   $('movieModalMeta').textContent = parts.length ? parts.join('  •  ') : 'Filme sob demanda';
   $('movieModalPlot').textContent = (info.plot || info.description || '').trim() || 'Sinopse não informada pelo servidor para este título.';
+}
+
+/* ================= ÚLTIMOS ADICIONADOS ================= */
+function parseUnixSeconds(raw) {
+  if (raw === null || raw === undefined) return 0;
+  const n = Number(String(raw).trim());
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n > 9999999999 ? Math.floor(n / 1000) : Math.floor(n);
+}
+
+function formatLatestDateBadge(epochSec) {
+  if (!epochSec || epochSec <= 0) return 'NOVO';
+  const itemDate = new Date(epochSec * 1000);
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startItem = new Date(itemDate.getFullYear(), itemDate.getMonth(), itemDate.getDate()).getTime();
+  const diffDays = Math.round((startToday - startItem) / 86400000);
+  if (diffDays === 0) return 'HOJE';
+  if (diffDays === 1) return 'ONTEM';
+  const dd = String(itemDate.getDate()).padStart(2, '0');
+  const mm = String(itemDate.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}`;
+}
+
+async function loadLatestAdded(forceRefresh = false) {
+  if (state.latestData.loading) return;
+  if (state.latestData.loaded && !forceRefresh) {
+    renderLatestGrid();
+    return;
+  }
+
+  state.latestData.loading = true;
+  $('latestSub').textContent = 'Buscando últimos lançamentos do servidor...';
+  $('latestGrid').innerHTML = '<div class="muted-text" style="padding:18px">Carregando últimos adicionados...</div>';
+
+  try {
+    const parentalEnabled = getSettings().parentalEnabled;
+    const adultVodCatIds = new Set(
+      parentalEnabled ? state.vodCats.filter((c) => isAdultText(c.category_name)).map((c) => String(c.category_id)) : []
+    );
+    const adultSeriesCatIds = new Set(
+      parentalEnabled ? state.seriesCats.filter((c) => isAdultText(c.category_name)).map((c) => String(c.category_id)) : []
+    );
+    const adultLiveCatIds = new Set(
+      parentalEnabled ? state.liveCats.filter((c) => isAdultText(c.category_name)).map((c) => String(c.category_id)) : []
+    );
+
+    const [rawVod, rawSeries, rawLive] = await Promise.all([
+      xtreamGet('get_vod_streams'),
+      xtreamGet('get_series'),
+      xtreamGet('get_live_streams')
+    ]);
+
+    const seenVod = new Set();
+    const movies = (Array.isArray(rawVod) ? rawVod : [])
+      .filter((m) => {
+        if (!m || !m.stream_id || seenVod.has(m.stream_id)) return false;
+        if (parentalEnabled && (adultVodCatIds.has(String(m.category_id)) || isAdultText(m.name))) return false;
+        seenVod.add(m.stream_id);
+        return true;
+      })
+      .map((m) => ({
+        id: m.stream_id,
+        title: m.name || 'Filme',
+        image: m.stream_icon || '',
+        type: 'MOVIE',
+        isSeries: false,
+        ext: m.container_extension || 'mp4',
+        addedEpochSec: parseUnixSeconds(m.added)
+      }))
+      .sort((a, b) => (b.addedEpochSec - a.addedEpochSec) || (b.id - a.id))
+      .slice(0, 120);
+
+    const seenSeries = new Set();
+    const series = (Array.isArray(rawSeries) ? rawSeries : [])
+      .filter((s) => {
+        if (!s || !s.series_id || seenSeries.has(s.series_id)) return false;
+        if (parentalEnabled && (adultSeriesCatIds.has(String(s.category_id)) || isAdultText(s.name))) return false;
+        seenSeries.add(s.series_id);
+        return true;
+      })
+      .map((s) => ({
+        id: s.series_id,
+        title: s.name || 'Série',
+        image: s.cover || '',
+        type: 'SERIES',
+        isSeries: true,
+        plot: s.plot || '',
+        addedEpochSec: parseUnixSeconds(s.last_modified)
+      }))
+      .sort((a, b) => (b.addedEpochSec - a.addedEpochSec) || (b.id - a.id))
+      .slice(0, 120);
+
+    const seenLive = new Set();
+    const live = (Array.isArray(rawLive) ? rawLive : [])
+      .filter((c) => {
+        if (!c || !c.stream_id || seenLive.has(c.stream_id)) return false;
+        if (parentalEnabled && (adultLiveCatIds.has(String(c.category_id)) || isAdultText(c.name))) return false;
+        seenLive.add(c.stream_id);
+        return true;
+      })
+      .map((c) => ({
+        id: c.stream_id,
+        stream_id: c.stream_id,
+        name: c.name || 'Canal',
+        title: c.name || 'Canal',
+        stream_icon: c.stream_icon || '',
+        image: c.stream_icon || '',
+        type: 'LIVE',
+        addedEpochSec: parseUnixSeconds(c.added)
+      }))
+      .sort((a, b) => (b.addedEpochSec - a.addedEpochSec) || (b.id - a.id))
+      .slice(0, 60);
+
+    const hasTimestamps = movies.some((m) => m.addedEpochSec > 0) || series.some((s) => s.addedEpochSec > 0);
+    let combined = [];
+    if (hasTimestamps) {
+      combined = [...movies, ...series]
+        .sort((a, b) => (b.addedEpochSec - a.addedEpochSec) || (b.id - a.id))
+        .slice(0, 200);
+    } else {
+      const maxLen = Math.max(movies.length, series.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < movies.length) combined.push(movies[i]);
+        if (i < series.length) combined.push(series[i]);
+      }
+      combined = combined.slice(0, 200);
+    }
+
+    state.latestData = {
+      loaded: true,
+      loading: false,
+      movies,
+      series,
+      live,
+      all: combined,
+      hasTimestamps
+    };
+
+    const tabsEl = $('latestSubtabs');
+    if (tabsEl) {
+      const setLabel = (key, text) => {
+        const b = tabsEl.querySelector(`[data-latesttab="${key}"]`);
+        if (b) b.textContent = text;
+      };
+      setLabel('ALL', `Tudo (${combined.length})`);
+      setLabel('MOVIES', `Filmes (${movies.length})`);
+      setLabel('SERIES', `Séries (${series.length})`);
+      setLabel('LIVE', `Canais (${live.length})`);
+    }
+
+    $('latestSub').textContent = hasTimestamps
+      ? 'Ordenado pelos títulos adicionados mais recentemente no servidor'
+      : 'Ordenado pelos lançamentos mais recentes do servidor';
+
+    renderLatestGrid();
+  } catch (err) {
+    state.latestData.loading = false;
+    $('latestSub').textContent = 'Não foi possível carregar os últimos adicionados.';
+    $('latestGrid').innerHTML = '<div class="muted-text" style="padding:18px">Erro ao buscar dados do servidor. Tente clicar em Atualizar.</div>';
+  }
+}
+
+function renderLatestGrid() {
+  const q = normalizeText(($('latestSearch')?.value || '').trim());
+  let source = state.latestData.all;
+  if (state.latestTab === 'MOVIES') source = state.latestData.movies;
+  else if (state.latestTab === 'SERIES') source = state.latestData.series;
+  else if (state.latestTab === 'LIVE') source = state.latestData.live;
+
+  const list = q ? source.filter((item) => normalizeText(item.title).includes(q)) : source;
+  const grid = $('latestGrid');
+  grid.innerHTML = '';
+
+  if (!list.length) {
+    grid.innerHTML = '<div class="muted-text" style="padding:18px">Nenhum item recém-adicionado encontrado.</div>';
+    return;
+  }
+
+  const livePlaylist = state.latestData.live;
+  list.forEach((item) => {
+    const isLive = item.type === 'LIVE';
+    const typeBadge = item.type === 'MOVIE' ? 'FILME' : (item.type === 'SERIES' ? 'SÉRIE' : 'TV');
+    const typeBadgeClass = item.type === 'MOVIE'
+      ? 'poster-badge-movie'
+      : (item.type === 'SERIES' ? 'poster-badge-series' : 'poster-badge-live');
+    const dateBadge = formatLatestDateBadge(item.addedEpochSec);
+
+    grid.appendChild(createPosterCard({
+      title: item.title,
+      image: item.image,
+      isLiveCard: isLive,
+      typeBadge,
+      typeBadgeClass,
+      dateBadge,
+      onClick: () => {
+        if (item.type === 'MOVIE') {
+          openMovieDetailModal(item);
+        } else if (item.type === 'SERIES') {
+          openSeriesModal(item);
+        } else {
+          const pair = getLiveUrlPair(item.id);
+          const idx = Math.max(0, livePlaylist.findIndex((c) => c.id === item.id));
+          playMediaDispatch({
+            ...pair,
+            title: item.title,
+            poster: item.image,
+            isLive: true,
+            playlist: livePlaylist,
+            index: idx
+          });
+        }
+      }
+    }));
+  });
 }
 
 /* ================= LIVE TV + FAVORITOS + EPG ================= */
@@ -1918,6 +2147,15 @@ function bindEvents() {
   $('liveChannelSearch').addEventListener('input', renderLiveChannels);
   $('moviesSearch').addEventListener('input', renderMoviesGrid);
   $('seriesSearch').addEventListener('input', renderSeriesGrid);
+  $('latestSearch').addEventListener('input', renderLatestGrid);
+  $('btnRefreshLatest').addEventListener('click', () => loadLatestAdded(true));
+  $('latestSubtabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.subtab');
+    if (!btn) return;
+    state.latestTab = btn.dataset.latesttab;
+    $('latestSubtabs').querySelectorAll('.subtab').forEach((b) => b.classList.toggle('active', b === btn));
+    renderLatestGrid();
+  });
   $('kidsSearch').addEventListener('input', renderKidsGrid);
   $('hubSearch').addEventListener('input', renderHubGrid);
 
