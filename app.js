@@ -82,7 +82,9 @@ const state = {
   mainHls: null,
   mainMpegts: null,
   playerContext: null,
-  historySaveTimer: null
+  historySaveTimer: null,
+  nextEpCountdownTimer: null,
+  nextEpDismissedForUrl: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1239,6 +1241,24 @@ async function openSeriesModal(item) {
     return;
   }
 
+  const allEpisodes = [];
+  seasonKeys.forEach((sk) => {
+    (episodesObj[sk] || []).forEach((ep) => {
+      allEpisodes.push({
+        id: ep.id,
+        season: sk,
+        episode_num: ep.episode_num,
+        epTitle: ep.title || `Episódio ${ep.episode_num}`,
+        container_extension: ep.container_extension || 'mp4',
+        url: buildSeriesEpisodeUrl(ep.id, ep.container_extension || 'mp4'),
+        title: `${item.title} - T${sk}E${ep.episode_num}`,
+        poster: item.image,
+        seriesId: item.id,
+        seriesTitle: item.title
+      });
+    });
+  });
+
   const renderSeason = (key) => {
     $('seasonTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.season === key));
     const eps = episodesObj[key] || [];
@@ -1255,11 +1275,20 @@ async function openSeriesModal(item) {
       const playEp = () => {
         $('seriesModal').classList.add('hidden');
         addRecentSeries(item);
+        const epIdx = allEpisodes.findIndex((x) => String(x.id) === String(ep.id));
+        const selected = epIdx >= 0 ? allEpisodes[epIdx] : null;
         playMediaDispatch({
-          url: buildSeriesEpisodeUrl(ep.id, ep.container_extension || 'mp4'),
-          title: `${item.title} - T${key}E${ep.episode_num}`,
+          url: selected ? selected.url : buildSeriesEpisodeUrl(ep.id, ep.container_extension || 'mp4'),
+          title: selected ? selected.title : `${item.title} - T${key}E${ep.episode_num}`,
           poster: item.image,
-          isLive: false
+          isLive: false,
+          episodes: allEpisodes,
+          episodeIndex: epIdx >= 0 ? epIdx : 0,
+          seriesId: item.id,
+          seriesTitle: item.title,
+          season: key,
+          episodeNum: ep.episode_num,
+          episodeId: ep.id
         });
       };
       card.addEventListener('click', playEp);
@@ -1722,7 +1751,12 @@ function renderHomeContinueRow() {
         title: item.title,
         poster: item.poster,
         isLive: item.isLive,
-        resumeSec: item.position || 0
+        resumeSec: item.position || 0,
+        seriesId: item.seriesId || null,
+        seriesTitle: item.seriesTitle || null,
+        season: item.season || null,
+        episodeNum: item.episodeNum || null,
+        episodeId: item.episodeId || null
       })
     }));
   });
@@ -1749,7 +1783,12 @@ function renderContinueGrid() {
         title: item.title,
         poster: item.poster,
         isLive: item.isLive,
-        resumeSec: item.position || 0
+        resumeSec: item.position || 0,
+        seriesId: item.seriesId || null,
+        seriesTitle: item.seriesTitle || null,
+        season: item.season || null,
+        episodeNum: item.episodeNum || null,
+        episodeId: item.episodeId || null
       })
     }));
   });
@@ -1942,11 +1981,143 @@ function stopMiniPlayer() {
   if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
 }
 
+function clearNextEpOverlay() {
+  if (state.nextEpCountdownTimer) {
+    clearInterval(state.nextEpCountdownTimer);
+    state.nextEpCountdownTimer = null;
+  }
+  const ov = $('nextEpOverlay');
+  if (ov) ov.classList.add('hidden');
+}
+
+function updateEpisodeButtons() {
+  const ctx = state.playerContext;
+  const hasEps = !ctx?.isLive && Array.isArray(ctx?.episodes) && ctx.episodes.length > 0 && typeof ctx.episodeIndex === 'number';
+  const prevBtn = $('btnPrevEpisode');
+  const nextBtn = $('btnNextEpisode');
+  if (!prevBtn || !nextBtn) return;
+  if (!hasEps) {
+    prevBtn.classList.add('hidden');
+    nextBtn.classList.add('hidden');
+    return;
+  }
+  prevBtn.classList.toggle('hidden', ctx.episodeIndex <= 0);
+  nextBtn.classList.toggle('hidden', ctx.episodeIndex >= ctx.episodes.length - 1);
+}
+
+function getNextEpisodeInfo() {
+  const ctx = state.playerContext;
+  if (!ctx || ctx.isLive || !Array.isArray(ctx.episodes)) return null;
+  const nextIdx = (typeof ctx.episodeIndex === 'number' ? ctx.episodeIndex : -1) + 1;
+  if (nextIdx < 0 || nextIdx >= ctx.episodes.length) return null;
+  return { ep: ctx.episodes[nextIdx], index: nextIdx };
+}
+
+function showNextEpPrompt(autoCountdownSec = 0) {
+  const ctx = state.playerContext;
+  const next = getNextEpisodeInfo();
+  if (!ctx || !next) return;
+  if (state.nextEpDismissedForUrl === ctx.url && autoCountdownSec <= 0) return;
+
+  const ov = $('nextEpOverlay');
+  const label = $('nextEpLabel');
+  const titleEl = $('nextEpTitle');
+  if (!ov || !label || !titleEl) return;
+
+  titleEl.textContent = `T${next.ep.season}E${next.ep.episode_num} • ${next.ep.epTitle || next.ep.title}`;
+  if (state.nextEpCountdownTimer) {
+    clearInterval(state.nextEpCountdownTimer);
+    state.nextEpCountdownTimer = null;
+  }
+
+  if (autoCountdownSec > 0) {
+    let left = autoCountdownSec;
+    label.textContent = `PRÓXIMO EPISÓDIO EM ${left}s`;
+    state.nextEpCountdownTimer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearNextEpOverlay();
+        stepEpisode(1);
+      } else {
+        label.textContent = `PRÓXIMO EPISÓDIO EM ${left}s`;
+      }
+    }, 1000);
+  } else {
+    label.textContent = 'PRÓXIMO EPISÓDIO';
+  }
+  ov.classList.remove('hidden');
+}
+
+function stepEpisode(delta) {
+  const ctx = state.playerContext;
+  if (!ctx || ctx.isLive || !Array.isArray(ctx.episodes) || !ctx.episodes.length) return;
+  const nextIdx = ctx.episodeIndex + delta;
+  if (nextIdx < 0 || nextIdx >= ctx.episodes.length) {
+    showToast(delta > 0 ? 'Você já está no último episódio!' : 'Você já está no primeiro episódio.');
+    return;
+  }
+  const ep = ctx.episodes[nextIdx];
+  clearNextEpOverlay();
+  openFullPlayer({
+    url: ep.url,
+    title: ep.title,
+    poster: ep.poster || ctx.poster,
+    isLive: false,
+    episodes: ctx.episodes,
+    episodeIndex: nextIdx,
+    seriesId: ep.seriesId || ctx.seriesId,
+    seriesTitle: ep.seriesTitle || ctx.seriesTitle,
+    season: ep.season,
+    episodeNum: ep.episode_num,
+    episodeId: ep.id,
+    resumeSec: 0
+  });
+}
+
+async function hydrateEpisodesForContext(ctx) {
+  if (!ctx || ctx.isLive || (Array.isArray(ctx.episodes) && ctx.episodes.length > 0)) return;
+  if (!ctx.seriesId) return;
+  try {
+    const data = await xtreamGet('get_series_info', `&series_id=${ctx.seriesId}`);
+    if (state.playerContext !== ctx) return;
+    const episodesObj = data?.episodes || {};
+    const seasonKeys = Object.keys(episodesObj).sort((a, b) => Number(a) - Number(b));
+    const allEpisodes = [];
+    const sTitle = ctx.seriesTitle || String(ctx.title || '').replace(/\s*-\s*T\d+E\d+.*$/i, '');
+    seasonKeys.forEach((sk) => {
+      (episodesObj[sk] || []).forEach((ep) => {
+        allEpisodes.push({
+          id: ep.id,
+          season: sk,
+          episode_num: ep.episode_num,
+          epTitle: ep.title || `Episódio ${ep.episode_num}`,
+          container_extension: ep.container_extension || 'mp4',
+          url: buildSeriesEpisodeUrl(ep.id, ep.container_extension || 'mp4'),
+          title: `${sTitle} - T${sk}E${ep.episode_num}`,
+          poster: ctx.poster,
+          seriesId: ctx.seriesId,
+          seriesTitle: sTitle
+        });
+      });
+    });
+    const idx = allEpisodes.findIndex((x) =>
+      (ctx.episodeId && String(x.id) === String(ctx.episodeId)) ||
+      x.url === ctx.url
+    );
+    if (idx >= 0 && allEpisodes.length > 0) {
+      ctx.episodes = allEpisodes;
+      ctx.episodeIndex = idx;
+      updateEpisodeButtons();
+    }
+  } catch {}
+}
+
 function stopMainPlayer() {
   clearInterval(state.historySaveTimer);
+  clearNextEpOverlay();
   destroyPlayerInstance('main');
   const v = $('mainVideo');
-  if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+  if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.ontimeupdate = null; v.onended = null; }
 }
 
 function stopAllPlayers() {
@@ -2019,6 +2190,8 @@ function playVideoInElement(videoEl, url, fallbackUrl, isLive, slot, onStatus, r
 
 function openFullPlayer(ctx) {
   stopMiniPlayer();
+  clearNextEpOverlay();
+  state.nextEpDismissedForUrl = null;
   state.playerContext = ctx;
   $('playerTitle').textContent = ctx.title || 'NOTAH CINE TV';
   $('playerStatus').textContent = 'Carregando...';
@@ -2027,11 +2200,26 @@ function openFullPlayer(ctx) {
   const hasPlaylist = ctx.isLive && Array.isArray(ctx.playlist) && ctx.playlist.length > 1;
   $('btnPrevChannel').classList.toggle('hidden', !hasPlaylist);
   $('btnNextChannel').classList.toggle('hidden', !hasPlaylist);
+  updateEpisodeButtons();
+  hydrateEpisodesForContext(ctx);
 
   const video = $('mainVideo');
   playVideoInElement(video, ctx.url, ctx.fallbackUrl, ctx.isLive, 'main', (st) => {
     $('playerStatus').textContent = st;
   }, ctx.resumeSec || 0);
+
+  video.ontimeupdate = () => {
+    if (state.playerContext !== ctx || ctx.isLive) return;
+    if (video.duration > 60 && video.duration - video.currentTime <= 30 && getNextEpisodeInfo()) {
+      showNextEpPrompt(0);
+    }
+  };
+  video.onended = () => {
+    if (state.playerContext !== ctx || ctx.isLive) return;
+    if (getNextEpisodeInfo()) {
+      showNextEpPrompt(5);
+    }
+  };
 
   saveToHistory({
     url: ctx.url,
@@ -2040,7 +2228,12 @@ function openFullPlayer(ctx) {
     poster: ctx.poster,
     isLive: ctx.isLive,
     position: ctx.resumeSec || 0,
-    duration: 0
+    duration: 0,
+    seriesId: ctx.seriesId || null,
+    seriesTitle: ctx.seriesTitle || null,
+    season: ctx.season || null,
+    episodeNum: ctx.episodeNum || null,
+    episodeId: ctx.episodeId || null
   });
 
   clearInterval(state.historySaveTimer);
@@ -2054,7 +2247,12 @@ function openFullPlayer(ctx) {
           poster: ctx.poster,
           isLive: false,
           position: Math.floor(video.currentTime),
-          duration: Math.floor(video.duration)
+          duration: Math.floor(video.duration),
+          seriesId: ctx.seriesId || null,
+          seriesTitle: ctx.seriesTitle || null,
+          season: ctx.season || null,
+          episodeNum: ctx.episodeNum || null,
+          episodeId: ctx.episodeId || null
         });
       }
     }, 5000);
@@ -2211,6 +2409,13 @@ function bindEvents() {
   });
   $('btnPrevChannel').addEventListener('click', () => stepLiveChannel(-1));
   $('btnNextChannel').addEventListener('click', () => stepLiveChannel(1));
+  $('btnPrevEpisode').addEventListener('click', () => stepEpisode(-1));
+  $('btnNextEpisode').addEventListener('click', () => stepEpisode(1));
+  $('btnNextEpPlay').addEventListener('click', () => stepEpisode(1));
+  $('btnNextEpCancel').addEventListener('click', () => {
+    if (state.playerContext) state.nextEpDismissedForUrl = state.playerContext.url;
+    clearNextEpOverlay();
+  });
   $('btnPlayerFullscreen').addEventListener('click', () => window.notahApi.toggleFullscreen());
   $('btnPlayerVlc').addEventListener('click', async () => {
     if (!state.playerContext) return;
@@ -2245,6 +2450,10 @@ function bindEvents() {
     } else if (e.key === ' ') {
       e.preventDefault();
       if (v.paused) v.play().catch(() => {}); else v.pause();
+    } else if ((e.key.toLowerCase() === 'n' || (e.shiftKey && e.key === 'ArrowRight')) && !state.playerContext?.isLive) {
+      stepEpisode(1);
+    } else if ((e.key.toLowerCase() === 'p' || (e.shiftKey && e.key === 'ArrowLeft')) && !state.playerContext?.isLive) {
+      stepEpisode(-1);
     } else if (e.key === 'ArrowRight' && !state.playerContext?.isLive) {
       v.currentTime = Math.min(v.duration || 0, v.currentTime + 10);
     } else if (e.key === 'ArrowLeft' && !state.playerContext?.isLive) {

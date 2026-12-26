@@ -453,12 +453,24 @@
       <div class="player-controls-right">
         <button id="btnPrevChannel" class="btn-ghost btn-sm hidden">Canal Anterior</button>
         <button id="btnNextChannel" class="btn-ghost btn-sm hidden">Próximo Canal</button>
+        <button id="btnPrevEpisode" class="btn-ghost btn-sm hidden" title="Episódio Anterior (P)">⏮ Ep. Anterior</button>
+        <button id="btnNextEpisode" class="btn-primary btn-sm hidden" title="Próximo Episódio (N)">Próximo Ep. ⏭</button>
         <button id="btnPlayerVlc" class="btn-ghost btn-sm">Abrir no VLC</button>
         <button id="btnPlayerFullscreen" class="btn-primary btn-sm">Tela Cheia (F)</button>
       </div>
     </div>
     <div class="player-stage">
       <video id="mainVideo" class="main-video" autoplay controls playsinline></video>
+      <div id="nextEpOverlay" class="next-ep-overlay hidden">
+        <div class="next-ep-meta">
+          <span id="nextEpLabel" class="next-ep-label">PRÓXIMO EPISÓDIO</span>
+          <strong id="nextEpTitle" class="next-ep-title"></strong>
+        </div>
+        <div class="next-ep-actions">
+          <button id="btnNextEpCancel" class="btn-ghost btn-sm">Cancelar</button>
+          <button id="btnNextEpPlay" class="btn-primary btn-sm">▶ Assistir agora</button>
+        </div>
+      </div>
     </div>
   </div>
 
