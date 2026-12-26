@@ -2074,16 +2074,71 @@ function stepEpisode(delta) {
   });
 }
 
+function extractEpisodeIdFromUrl(url) {
+  const m = String(url || '').match(/\/series\/[^/]+\/[^/]+\/(\d+)(?:\.[a-z0-9]+)?(?:\?|$)/i);
+  return m ? m[1] : null;
+}
+
+function extractSeriesMetaFromTitle(title) {
+  const t = String(title || '').trim();
+  const m = t.match(/^(.*?)\s*[-–—]\s*T(\d{1,3})\s*E(\d{1,4})\b/i);
+  if (m) return { seriesTitle: m[1].trim(), season: m[2], episodeNum: m[3] };
+  const m2 = t.match(/^(.*?)\s*[-–—]\s*S(\d{1,3})\s*E(\d{1,4})\b/i);
+  if (m2) return { seriesTitle: m2[1].trim(), season: m2[2], episodeNum: m2[3] };
+  return { seriesTitle: t.replace(/\s*[-–—]\s*T\d+E\d+.*$/i, '').trim(), season: null, episodeNum: null };
+}
+
+async function resolveSeriesIdForContext(ctx) {
+  if (ctx.seriesId) return ctx.seriesId;
+  const parsed = extractSeriesMetaFromTitle(ctx.seriesTitle || ctx.title);
+  if (!parsed.seriesTitle) return null;
+  const targetNorm = normalizeText(parsed.seriesTitle);
+
+  let catalog = Array.isArray(state.allSeriesCache) && state.allSeriesCache.length
+    ? state.allSeriesCache
+    : (Array.isArray(state.seriesList) ? state.seriesList : []);
+
+  let found = catalog.find((s) => normalizeText(s.name) === targetNorm)
+    || catalog.find((s) => {
+      const n = normalizeText(s.name);
+      return n && (n.startsWith(targetNorm) || targetNorm.startsWith(n));
+    });
+
+  if (!found && (!state.allSeriesCache || !state.allSeriesCache.length)) {
+    try {
+      const full = await xtreamGet('get_series');
+      if (Array.isArray(full) && full.length) {
+        state.allSeriesCache = full;
+        found = full.find((s) => normalizeText(s.name) === targetNorm)
+          || full.find((s) => {
+            const n = normalizeText(s.name);
+            return n && (n.startsWith(targetNorm) || targetNorm.startsWith(n));
+          });
+      }
+    } catch {}
+  }
+
+  return found ? found.series_id : null;
+}
+
 async function hydrateEpisodesForContext(ctx) {
   if (!ctx || ctx.isLive || (Array.isArray(ctx.episodes) && ctx.episodes.length > 0)) return;
-  if (!ctx.seriesId) return;
+  const looksLikeSeries = Boolean(ctx.seriesId) || isSeriesHistoryEntry(ctx) || Boolean(extractEpisodeIdFromUrl(ctx.url));
+  if (!looksLikeSeries) return;
+
   try {
-    const data = await xtreamGet('get_series_info', `&series_id=${ctx.seriesId}`);
+    const epIdFromUrl = ctx.episodeId || extractEpisodeIdFromUrl(ctx.url);
+    const parsed = extractSeriesMetaFromTitle(ctx.seriesTitle || ctx.title);
+    const seriesId = await resolveSeriesIdForContext(ctx);
+    if (!seriesId || state.playerContext !== ctx) return;
+
+    const data = await xtreamGet('get_series_info', `&series_id=${seriesId}`);
     if (state.playerContext !== ctx) return;
+
     const episodesObj = data?.episodes || {};
     const seasonKeys = Object.keys(episodesObj).sort((a, b) => Number(a) - Number(b));
     const allEpisodes = [];
-    const sTitle = ctx.seriesTitle || String(ctx.title || '').replace(/\s*-\s*T\d+E\d+.*$/i, '');
+    const sTitle = ctx.seriesTitle || data?.info?.name || parsed.seriesTitle;
     seasonKeys.forEach((sk) => {
       (episodesObj[sk] || []).forEach((ep) => {
         allEpisodes.push({
@@ -2095,19 +2150,42 @@ async function hydrateEpisodesForContext(ctx) {
           url: buildSeriesEpisodeUrl(ep.id, ep.container_extension || 'mp4'),
           title: `${sTitle} - T${sk}E${ep.episode_num}`,
           poster: ctx.poster,
-          seriesId: ctx.seriesId,
+          seriesId: seriesId,
           seriesTitle: sTitle
         });
       });
     });
+
     const idx = allEpisodes.findIndex((x) =>
-      (ctx.episodeId && String(x.id) === String(ctx.episodeId)) ||
-      x.url === ctx.url
+      (epIdFromUrl && String(x.id) === String(epIdFromUrl)) ||
+      x.url === ctx.url ||
+      (parsed.season && parsed.episodeNum && String(x.season) === String(parsed.season) && String(x.episode_num) === String(parsed.episodeNum))
     );
+
     if (idx >= 0 && allEpisodes.length > 0) {
+      ctx.seriesId = seriesId;
+      ctx.seriesTitle = sTitle;
+      ctx.season = allEpisodes[idx].season;
+      ctx.episodeNum = allEpisodes[idx].episode_num;
+      ctx.episodeId = allEpisodes[idx].id;
       ctx.episodes = allEpisodes;
       ctx.episodeIndex = idx;
       updateEpisodeButtons();
+
+      // Atualiza o item antigo no histórico para abrir instantaneamente nas próximas vezes
+      const hist = getHistory();
+      const hIdx = hist.findIndex((i) => i.url === ctx.url);
+      if (hIdx >= 0) {
+        hist[hIdx] = {
+          ...hist[hIdx],
+          seriesId: ctx.seriesId,
+          seriesTitle: ctx.seriesTitle,
+          season: ctx.season,
+          episodeNum: ctx.episodeNum,
+          episodeId: ctx.episodeId
+        };
+        localStorage.setItem(STORAGE_HISTORY, JSON.stringify(hist));
+      }
     }
   } catch {}
 }
