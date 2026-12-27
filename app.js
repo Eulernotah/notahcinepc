@@ -393,6 +393,10 @@ function enterApp() {
 
   switchTab('home');
   loadInitialCatalog();
+  if (!state.updateCheckedOnce) {
+    state.updateCheckedOnce = true;
+    setTimeout(() => checkForAppUpdate(true), 3000);
+  }
 }
 
 function logout() {
@@ -1859,11 +1863,56 @@ function openSettingsModal() {
   $('subParental').textContent = s.parentalEnabled ? 'Bloqueado • PIN ativo' : 'Desativado';
   $('subStreamFormat').textContent = s.streamFormat === 'ts' ? 'MPEG-TS (.ts)' : 'HLS (.m3u8)';
   $('subPlayerMode').textContent = s.playerMode === 'VLC' ? 'VLC Player (Externo)' : 'Player Interno';
+  if (window.notahApi?.getAppVersion) {
+    window.notahApi.getAppVersion().then((ver) => {
+      const el = $('subAppVersion');
+      if (el) el.textContent = `Versão atual: v${ver}`;
+    }).catch(() => {});
+  }
   if (state.session) {
     $('settingsAccountFooter').textContent = `Conta: ${state.session.user}  •  Servidor: ${state.session.dns}`;
   }
   $('settingsModal').classList.remove('hidden');
   setTimeout(() => $('tileParental').focus(), 40);
+}
+
+async function checkForAppUpdate(silent = false) {
+  if (!window.notahApi?.checkUpdate) {
+    if (!silent) showToast('Atualização automática indisponível nesta execução.');
+    return;
+  }
+  if (!silent) showToast('Verificando atualizações...');
+  const res = await window.notahApi.checkUpdate();
+  if (!res?.ok) {
+    if (!silent) showToast(`Não foi possível verificar agora (${res?.error || 'sem conexão'}).`);
+    return;
+  }
+  if (!res.hasUpdate) {
+    if (!silent) showToast(`Você já está na versão mais recente (v${res.currentVersion})!`);
+    return;
+  }
+  openChoiceModal({
+    title: `🚀 Nova Versão Disponível (v${res.latestVersion})`,
+    desc: `Você está na v${res.currentVersion}. Deseja baixar e instalar a v${res.latestVersion} automaticamente agora?`,
+    items: [
+      {
+        label: `⬇️ Baixar e Instalar v${res.latestVersion}`,
+        onClick: async () => {
+          showToast('Baixando atualização...');
+          window.notahApi.onUpdateProgress?.((prog) => {
+            if (prog?.pct > 0) showToast(`Baixando atualização: ${prog.pct}%`);
+          });
+          const dl = await window.notahApi.downloadAndInstallUpdate(res.downloadUrl, res.assetName);
+          if (!dl?.ok) {
+            showToast(`Erro ao atualizar: ${dl?.error || 'falha no download'}`);
+          } else {
+            showToast('Instalador iniciado! O app será fechado para atualizar.');
+          }
+        }
+      },
+      { label: 'Agora não', onClick: () => {} }
+    ]
+  });
 }
 
 function openParentalMenu() {
@@ -2405,6 +2454,10 @@ function bindEvents() {
         }
       ]
     });
+  });
+  $('tileCheckUpdate').addEventListener('click', () => {
+    $('settingsModal').classList.add('hidden');
+    checkForAppUpdate(false);
   });
 
   // Streaming pills da Home

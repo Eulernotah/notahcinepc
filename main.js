@@ -1,7 +1,59 @@
-const { app, BrowserWindow, ipcMain, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, clipboard, shell } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
+const https = require('https');
+
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/Eulernotah/notahcinepc/releases/latest';
+
+function parseVersionParts(v) {
+  return String(v || '')
+    .replace(/^v/i, '')
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map((n) => parseInt(n, 10) || 0);
+}
+
+function isNewerVersion(remoteVer, localVer) {
+  const a = parseVersionParts(remoteVer);
+  const b = parseVersionParts(localVer);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x > y) return true;
+    if (x < y) return false;
+  }
+  return false;
+}
+
+function downloadFileWithRedirect(url, destPath, onProgress, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (redirectsLeft <= 0) return reject(new Error('Muitos redirecionamentos'));
+    const req = https.get(url, { headers: { 'User-Agent': 'NotahCineTV-PC-Updater' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return downloadFileWithRedirect(res.headers.location, destPath, onProgress, redirectsLeft - 1)
+          .then(resolve).catch(reject);
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode}`));
+      }
+      const total = parseInt(res.headers['content-length'] || '0', 10) || 0;
+      let received = 0;
+      const file = fs.createWriteStream(destPath);
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        if (onProgress) onProgress({ received, total, pct: total > 0 ? Math.round((received / total) * 100) : 0 });
+      });
+      res.pipe(file);
+      file.on('finish', () => file.close(() => resolve(destPath)));
+      file.on('error', (err) => { fs.unlink(destPath, () => {}); reject(err); });
+    });
+    req.on('error', reject);
+  });
+}
 
 let mainWindow = null;
 
@@ -97,4 +149,51 @@ ipcMain.handle('open-in-vlc', (_event, streamUrl) => {
   }
   clipboard.writeText(streamUrl);
   return { ok: false, copied: true, message: 'VLC não encontrado. Link do vídeo copiado para a área de transferência!' };
+});
+
+// Versão atual instalada
+ipcMain.handle('get-app-version', () => app.getVersion());
+
+// Verifica atualização mais recente no GitHub Releases
+ipcMain.handle('check-update', async () => {
+  const currentVersion = app.getVersion();
+  try {
+    const res = await fetch(GITHUB_RELEASES_API, {
+      headers: { 'User-Agent': 'NotahCineTV-PC-Updater', 'Accept': 'application/vnd.github+json' }
+    });
+    if (!res.ok) return { ok: false, currentVersion, error: `HTTP ${res.status}` };
+    const release = await res.json();
+    const latestTag = String(release.tag_name || '').trim();
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const exeAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+    const hasUpdate = Boolean(exeAsset && isNewerVersion(latestTag, currentVersion));
+    return {
+      ok: true,
+      hasUpdate,
+      currentVersion,
+      latestVersion: latestTag.replace(/^v/i, '') || currentVersion,
+      downloadUrl: exeAsset ? exeAsset.browser_download_url : null,
+      assetName: exeAsset ? exeAsset.name : null,
+      notes: release.body || ''
+    };
+  } catch (err) {
+    return { ok: false, currentVersion, error: err?.message || 'Erro ao verificar atualização' };
+  }
+});
+
+// Baixa o instalador .exe e abre para atualizar automaticamente
+ipcMain.handle('download-and-install-update', async (event, downloadUrl, assetName) => {
+  try {
+    const safeName = String(assetName || 'NOTAH-CINE-TV-Update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const destPath = path.join(app.getPath('temp'), safeName);
+    await downloadFileWithRedirect(downloadUrl, destPath, (prog) => {
+      try { event.sender.send('update-progress', prog); } catch {}
+    });
+    const openErr = await shell.openPath(destPath);
+    if (openErr) return { ok: false, error: openErr };
+    setTimeout(() => app.quit(), 1200);
+    return { ok: true, path: destPath };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Falha ao baixar atualização' };
+  }
 });
